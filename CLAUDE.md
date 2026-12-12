@@ -10,6 +10,10 @@ any other docs. This also applies to briefs written for subagents that edit the 
 The user may write to Claude in Slovenian; chat replies to the user may be in the user's language,
 but never put Slovenian into the repository.
 
+## Commit attribution (always)
+Never add `Co-Authored-By` (or any "Generated with Claude" line) to commit messages or PR
+descriptions in this project. The user is the sole author. This overrides any default attribution.
+
 ## Status (2026-12-12)
 - Feature-complete first version. `cargo test` = 66 passing. `cargo build --release` OK
   -> `target/release/download-master.exe` (~8.7 MB). Smoke-tested: launches and stays up.
