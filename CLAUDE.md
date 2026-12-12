@@ -1,16 +1,28 @@
 # Download Master (Rust) — project notes for the next Claude session
 
 Desktop download manager (IDM / Download Master style). Rust 1.100, Windows 10, egui GUI.
-Not a git repo. See `PLAN.md` for the original design and ownership split.
+Git repo on branch `main`. See `PLAN.md` for the original design and ownership split.
+
+## Language rule (always)
+Everything that goes into the project is written in **English**: source code, identifiers,
+comments, UI text, log/error messages, tests, commit messages, README, CLAUDE.md, PLAN.md and
+any other docs. This also applies to briefs written for subagents that edit the project.
+The user may write to Claude in Slovenian; chat replies to the user may be in the user's language,
+but never put Slovenian into the repository.
 
 ## Status (2026-12-12)
-- Feature-complete first version. `cargo test` = 63 passing. `cargo build --release` OK
+- Feature-complete first version. `cargo test` = 66 passing. `cargo build --release` OK
   -> `target/release/download-master.exe` (~8.7 MB). Smoke-tested: launches and stays up.
 - **NOT verified:** a real end-to-end download driven through the GUI against a real server
   (engine is tested only against a local test server in `src/engine/tests.rs`).
   UI agent could not script clicks reliably, so not every click path was exercised.
 - **Possible bug:** UI agent saw all table rows vanish once, not reproduced. Investigate if seen.
-- Known warnings: `Segment::remaining` unused (`src/model.rs`), unused `anyhow` dep in `Cargo.toml`.
+- Build is warning-free (`Segment::remaining` is `#[cfg(test)]`, `anyhow` removed).
+- App icon: drawn procedurally in `src/icon_art.rs` (SDF renderer, no assets), used for the window
+  icon and, via `build.rs` + `winresource`, embedded as a multi-size .ico in the exe.
+  Preview PNGs: `$env:ICON_PREVIEW_DIR='<dir>'; cargo test icon_preview`.
+- Windows will not let `cargo build --release` overwrite the exe while the app is running; close it first.
+- Toolbar glyphs must exist in egui's bundled fonts (e.g. 🧹 rendered as an empty box; use ✔ etc.).
 - Leftover build dirs from the swarm, safe to delete: `target-engine/`, `target-manager/`, `target-ui/`.
 
 ## Architecture
