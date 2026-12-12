@@ -4,7 +4,7 @@ A desktop download manager in the spirit of Download Master / IDM: queue, multi-
 segmented downloads, pause/resume, categories, speed limit, clipboard URL capture.
 
 ## Stack
-- GUI: `eframe`/`egui` (native, single exe, Windows-friendly)
+- GUI: `eframe`/`egui` (native, single executable, runs on Windows, Linux and macOS)
 - Async: `tokio` + `reqwest` (rustls, streaming)
 - Persistence: `serde_json` file in the user's config dir (`directories`)
 - File dialogs: `rfd`; clipboard: `arboard`

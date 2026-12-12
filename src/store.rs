@@ -21,7 +21,8 @@ pub struct State {
 
 const FILE_NAME: &str = "state.json";
 
-/// Location of the state file (`%APPDATA%\DownloadMaster\config\state.json` on Windows).
+/// Location of the state file, in the OS per-user config directory (via the `directories` crate),
+/// e.g. `%APPDATA%\DownloadMaster\config\state.json` on Windows.
 pub fn default_path() -> PathBuf {
     match directories::ProjectDirs::from("", "", "DownloadMaster") {
         Some(dirs) => dirs.config_dir().join(FILE_NAME),

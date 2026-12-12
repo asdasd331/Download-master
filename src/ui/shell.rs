@@ -8,6 +8,17 @@ fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Starts `cmd` and reaps it on a helper thread, so short-lived launchers such as `xdg-open`
+/// and `open` do not stay behind as zombie processes for the rest of the session.
+#[cfg(not(windows))]
+fn launch(mut cmd: Command) -> io::Result<()> {
+    let mut child = cmd.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 /// Opens a file (or folder) with its default application.
 ///
 /// On Windows this calls `ShellExecuteW` directly instead of `cmd /C start "" <path>`:
@@ -61,7 +72,9 @@ pub fn open_path(path: &Path) -> io::Result<()> {
     let program = "open";
     #[cfg(not(target_os = "macos"))]
     let program = "xdg-open";
-    Command::new(program).arg(&path).spawn().map(|_| ())
+    let mut cmd = Command::new(program);
+    cmd.arg(&path);
+    launch(cmd)
 }
 
 /// Opens the containing folder with the file highlighted where the platform supports it.
@@ -84,7 +97,9 @@ pub fn reveal(path: &Path) -> io::Result<()> {
     }
     #[cfg(target_os = "macos")]
     {
-        Command::new("open").arg("-R").arg(&path).spawn().map(|_| ())
+        let mut cmd = Command::new("open");
+        cmd.arg("-R").arg(&path);
+        launch(cmd)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {

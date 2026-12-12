@@ -1,6 +1,7 @@
 # Download Master (Rust) — project notes for the next Claude session
 
-Desktop download manager (IDM / Download Master style). Rust 1.100, Windows 10, egui GUI.
+Cross-platform (Windows / Linux / macOS) desktop download manager (IDM / Download Master style).
+Rust 1.100, egui GUI. Developed on Windows 10.
 Git repo on branch `main`. See `PLAN.md` for the original design and ownership split.
 
 ## Language rule (always)
@@ -28,6 +29,23 @@ descriptions in this project. The user is the sole author. This overrides any de
 - Windows will not let `cargo build --release` overwrite the exe while the app is running; close it first.
 - Toolbar glyphs must exist in egui's bundled fonts (e.g. 🧹 rendered as an empty box; use ✔ etc.).
 - Leftover build dirs from the swarm, safe to delete: `target-engine/`, `target-manager/`, `target-ui/`.
+
+## Cross-platform notes
+- Platform code lives behind `cfg`: `engine/segment.rs` (positional writes: `seek_write` vs
+  `write_at`), `ui/shell.rs` (ShellExecuteW / `open` / `xdg-open`, reveal; Unix launchers are
+  reaped on a helper thread), `ui/format.rs` (`local_offset_at(unix_secs)`: per-timestamp DST-aware
+  offset via `SystemTimeToTzSpecificLocalTime` on Windows and `libc::localtime_r` on Linux/macOS/BSD;
+  `libc` is a `cfg(unix)` dependency), `build.rs` (icon embedding only when the target OS is Windows).
+- Default download folder: OS Downloads dir, else `<home>/Downloads`, else `.` (`model.rs`).
+- File names are sanitized with the strict Windows rules on every OS, and name collisions are
+  case-insensitive everywhere. This is intentional so files are portable.
+- **Not verified locally:** Linux and macOS cannot be cross-checked from this Windows machine
+  (`ring` needs a C cross compiler), so correctness there relies on
+  `.github/workflows/ci.yml` (windows/ubuntu/macos: `cargo test` + release build + artifacts).
+  After any push, check that all three CI jobs are green and fix platform failures first.
+- Linux runtime needs: X11/Wayland, OpenGL, libxkbcommon, xdg-utils, xdg-desktop-portal.
+- CI artifacts: Linux/macOS are `.tar.gz` (keeps the exec bit); macOS binary is unsigned (quarantine).
+- The unix-only test `local_offset_follows_dst` sets `TZ`; keep it the only test that touches `TZ`.
 
 ## Architecture
 ```
@@ -59,7 +77,7 @@ ui (egui) --calls--> Manager --EngineCmd--> Engine (tokio tasks)
 - `DM_DEMO=1` fills the table with fake rows (kept apart from the real list/saved state).
 - `DM_DEMO_OPEN=add|settings|delete` opens a dialog at startup (for screenshots).
 
-## Commands (PowerShell)
+## Commands (PowerShell on Windows; same cargo commands elsewhere)
 ```powershell
 cargo test
 cargo build --release

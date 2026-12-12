@@ -207,7 +207,6 @@ pub fn show(ui: &mut Ui, downloads: &[Download], rows: &[usize], sort: &mut Sort
     let mut actions = Vec::new();
     let visible: Vec<DownloadId> = rows.iter().map(|&i| downloads[i].id).collect();
     let layout = Layout::new(ui.available_width());
-    let date_offset = format::local_offset_secs();
 
     header(ui, &layout, sort);
 
@@ -224,7 +223,7 @@ pub fn show(ui: &mut Ui, downloads: &[Download], rows: &[usize], sort: &mut Sort
         ui.spacing_mut().item_spacing.y = 0.0;
         for r in range {
             let d = &downloads[rows[r]];
-            row(ui, &layout, d, r, &visible, sel, date_offset, &mut actions);
+            row(ui, &layout, d, r, &visible, sel, &mut actions);
         }
         // Clicking the empty area below the rows clears the selection.
         let rest = ui.available_size_before_wrap();
@@ -281,7 +280,6 @@ fn row(
     index: usize,
     visible: &[DownloadId],
     sel: &mut Selection,
-    date_offset: i64,
     actions: &mut Vec<Action>,
 ) {
     let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_H), Sense::click());
@@ -350,7 +348,7 @@ fn row(
                     let label_cell = Rect::from_min_max(egui::pos2(cell.left() + 12.0, cell.top()), cell.max);
                     cell_text(ui, label_cell, theme::status_label(&d.status), text, false);
                 }
-                Col::Added => cell_text(ui, cell, &format::format_date(d.added_at, date_offset), weak, false),
+                Col::Added => cell_text(ui, cell, &format::format_local_date(d.added_at), weak, false),
             }
         }
     }

@@ -484,13 +484,17 @@ impl Manager {
     /// `name`, or "name (n).ext", such that it collides neither with a file (or partial file)
     /// in `dir` nor with another list entry saved to the same directory.
     fn unique_name(&self, dir: &Path, name: &str, exclude: Option<DownloadId>) -> String {
+        // Names on disk, lowercased, so collisions are case-insensitive on every file system.
+        let on_disk: std::collections::HashSet<String> = std::fs::read_dir(dir)
+            .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_lowercase()).collect())
+            .unwrap_or_default();
         dedupe_name(name, |candidate| {
             let lower = candidate.to_lowercase();
             self.downloads
                 .iter()
                 .any(|d| Some(d.id) != exclude && d.save_dir == dir && d.file_name.to_lowercase() == lower)
-                || dir.join(candidate).exists()
-                || dir.join(format!("{candidate}.dmpart")).exists()
+                || on_disk.contains(&lower)
+                || on_disk.contains(&format!("{lower}.dmpart"))
         })
     }
 }

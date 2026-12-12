@@ -99,42 +99,116 @@ pub fn format_date(unix_secs: i64, offset_secs: i64) -> String {
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}", rem / 3600, rem % 3600 / 60)
 }
 
-/// Current local UTC offset in seconds (0 when it cannot be determined).
+/// Days since 1970-01-01 for a proleptic Gregorian civil date (Howard Hinnant's algorithm).
+#[cfg(any(windows, test))]
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Local UTC offset in seconds in effect at the instant `unix_secs`, DST included
+/// (0 when it cannot be determined, which shows UTC).
 #[cfg(windows)]
-pub fn local_offset_secs() -> i64 {
+pub fn local_offset_at(unix_secs: i64) -> i64 {
+    use std::ffi::c_void;
+
     #[repr(C)]
-    struct Tzi {
-        bias: i32,
-        standard_name: [u16; 32],
-        standard_date: [u16; 8],
-        standard_bias: i32,
-        daylight_name: [u16; 32],
-        daylight_date: [u16; 8],
-        daylight_bias: i32,
+    #[derive(Default, Clone, Copy)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct SystemTime {
+        year: u16,
+        month: u16,
+        day_of_week: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        millis: u16,
     }
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetTimeZoneInformation(tzi: *mut Tzi) -> u32;
+        fn FileTimeToSystemTime(ft: *const FileTime, st: *mut SystemTime) -> i32;
+        fn SystemTimeToTzSpecificLocalTime(tz: *const c_void, utc: *const SystemTime, local: *mut SystemTime) -> i32;
     }
-    // SAFETY: `Tzi` mirrors TIME_ZONE_INFORMATION (172 bytes, plain integers) and the
-    // call only writes into the struct we pass.
-    let (result, tzi) = unsafe {
-        let mut tzi: Tzi = std::mem::zeroed();
-        let result = GetTimeZoneInformation(&mut tzi);
-        (result, tzi)
-    };
-    let bias_minutes = match result {
-        0 => tzi.bias,
-        1 => tzi.bias + tzi.standard_bias,
-        2 => tzi.bias + tzi.daylight_bias,
+
+    // FILETIME counts 100 ns ticks since 1601-01-01.
+    const UNIX_TO_FILETIME_SECS: i64 = 11_644_473_600;
+    let ticks = match unix_secs.checked_add(UNIX_TO_FILETIME_SECS).and_then(|s| s.checked_mul(10_000_000)) {
+        Some(t) if t >= 0 => t as u64,
         _ => return 0,
     };
-    -i64::from(bias_minutes) * 60
+    let ft = FileTime { low: ticks as u32, high: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SystemTime::default(), SystemTime::default());
+    // SAFETY: both structs mirror the Win32 FILETIME / SYSTEMTIME layouts (plain integers) and the
+    // calls only read `ft` / `utc` and write into the structs we pass. A null time zone means
+    // "the current time zone", whose DST rules are applied for the given date.
+    let ok = unsafe {
+        FileTimeToSystemTime(&ft, &mut utc) != 0 && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) != 0
+    };
+    if !ok {
+        return 0;
+    }
+    let to_secs = |t: &SystemTime| {
+        days_from_civil(i64::from(t.year), i64::from(t.month), i64::from(t.day)) * 86_400
+            + i64::from(t.hour) * 3600
+            + i64::from(t.minute) * 60
+            + i64::from(t.second)
+    };
+    to_secs(&local) - to_secs(&utc)
 }
 
-#[cfg(not(windows))]
-pub fn local_offset_secs() -> i64 {
+/// Platforms whose `libc::tm` has the `tm_gmtoff` field.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+pub fn local_offset_at(unix_secs: i64) -> i64 {
+    // `time_t` is `i64` on 64-bit targets (the conversion cannot fail there) but `i32` on some.
+    #[allow(irrefutable_let_patterns)]
+    let Ok(t) = libc::time_t::try_from(unix_secs) else { return 0 };
+    // SAFETY: `localtime_r` only reads the `time_t` we pass and writes into the `tm` we pass; a
+    // zeroed `tm` is a valid initial value for it.
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            return 0;
+        }
+        i64::from(tm.tm_gmtoff)
+    }
+}
+
+/// Other platforms: show UTC.
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)))]
+pub fn local_offset_at(_unix_secs: i64) -> i64 {
     0
+}
+
+/// Unix seconds -> "YYYY-MM-DD HH:MM" in the local time zone.
+pub fn format_local_date(unix_secs: i64) -> String {
+    format_date(unix_secs, local_offset_at(unix_secs))
 }
 
 #[cfg(test)]
@@ -237,8 +311,45 @@ mod tests {
     }
 
     #[test]
+    fn civil_days() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 2, 29), 951_782_400 / 86_400);
+        assert_eq!(days_from_civil(2024, 2, 29), 1_709_251_199 / 86_400);
+        assert_eq!(days_from_civil(1969, 12, 31), -1);
+    }
+
+    #[cfg(not(unix))]
+    #[test]
     fn local_offset_is_sane() {
-        let off = local_offset_secs();
-        assert!((-14 * 3600..=14 * 3600).contains(&off));
+        for t in [0, 1_700_000_000, 1_719_792_000] {
+            assert!((-14 * 3600..=14 * 3600).contains(&local_offset_at(t)));
+        }
+    }
+
+    /// Single test that touches `TZ`: environment changes are not thread-safe, so no other
+    /// test may depend on it.
+    #[cfg(unix)]
+    #[test]
+    fn local_offset_follows_dst() {
+        // Whatever the machine's zone is, the offset is a plausible UTC offset.
+        assert!((-14 * 3600..=14 * 3600).contains(&local_offset_at(1_700_000_000)));
+
+        // POSIX `tzset` is not exposed by every `libc` target, so declare it here.
+        extern "C" {
+            fn tzset();
+        }
+
+        // SAFETY: only this test changes the environment, and no other test reads TZ.
+        unsafe {
+            libc::setenv(c"TZ".as_ptr(), c"EST5EDT,M3.2.0,M11.1.0".as_ptr(), 1);
+            tzset();
+        }
+        assert_eq!(local_offset_at(1_704_067_200), -5 * 3600, "2024-01-01 is standard time");
+        assert_eq!(local_offset_at(1_719_792_000), -4 * 3600, "2024-07-01 is daylight time");
+        assert_eq!(format_local_date(1_719_792_000), "2024-06-30 20:00");
+        unsafe {
+            libc::unsetenv(c"TZ".as_ptr());
+            tzset();
+        }
     }
 }
